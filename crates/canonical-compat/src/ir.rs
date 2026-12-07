@@ -4,6 +4,7 @@ use canonical_core::ai::Tokenization;
 use canonical_core::search::test;
 use canonical_core::compiler::compile;
 use canonical_core::heuristic::reset_weights;
+use canonical_core::linear;
 use std::fmt;
 use serde::{Serialize, Deserialize};
 use std::fs::File;
@@ -38,12 +39,35 @@ pub struct IREquation {
     pub speculative: bool
 }
 
+/// How the variable of a declaration may be used, for problems from languages that count uses
+/// (see `canonical_core::linear`). The default restricts nothing.
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
+pub struct IRUsage {
+    /// 0: erased, no use that counts. 1: linear, at most one. 2: any number.
+    /// As a parameter, an erased declaration makes its argument a position where uses do not count.
+    #[serde(default = "IRUsage::many")]
+    pub quantity: u8,
+    /// Params declared beside this one that each use of it also uses.
+    #[serde(default)]
+    pub uses: Vec<String>
+}
+
+impl IRUsage {
+    fn many() -> u8 { linear::MANY }
+}
+
+impl Default for IRUsage {
+    fn default() -> Self { IRUsage { quantity: linear::MANY, uses: Vec::new() } }
+}
+
 /// A declaration, with a variable `name`, optional `typ`, and defining `equations`.
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
 pub struct IRDecl {
     pub name: String,
     pub typ: Option<IRExpr>,
-    pub equations: Vec<IREquation>
+    pub equations: Vec<IREquation>,
+    #[serde(default)]
+    pub usage: IRUsage
 }
 
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
@@ -73,13 +97,24 @@ pub(crate) fn extend(position: &[Position], steps: &[Position]) -> Vec<Position>
 }
 
 impl IRDecl {
-    pub fn to_decl(&self, position: Vec<Position>) -> Decl { Decl::new(self.name.clone(), position) }
+    pub fn to_decl(&self, position: Vec<Position>) -> Decl {
+        let mut decl = Decl::new(self.name.clone(), position);
+        decl.quantity = self.usage.quantity;
+        decl
+    }
 
     /// Translate this declaration, compiling `equations` and `typ` into `decl`.
     /// Equations on a let (`LET`) define reduction, as rewrite rules and redexes;
     /// equations on a param constrain the instantiation of its variables, checked as `Equation`s.
     fn translate<const LET: bool>(&self, decl: &mut S<Decl>, es: &ES, owned_linked: &mut Vec<S<Linked>>,
         position: &[Position], tokens: &mut Tokenization, polarity: Option<Polarity>) {
+        if self.usage.quantity != linear::MANY || !self.usage.uses.is_empty() {
+            linear::ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        decl.borrow_mut().uses = self.usage.uses.iter().map(|name| match es.index_of(name) {
+            Some((DeBruijnIndex(DeBruijn(0), Index::Param(i)), _)) => i,
+            _ => panic!("{} uses {}, which is not a parameter declared beside it.", self.name, name)
+        }).collect();
         if LET {
             let mut owned_bindings = Vec::new();
             decl.borrow_mut().rules = to_rules(&self.equations, es, owned_linked, &mut owned_bindings, position, tokens);
@@ -112,6 +147,7 @@ impl IRDecl {
         assert!(self.typ.is_some(), "Declaration {} has no type.", self.name);
         let mut decl = S::new(self.to_decl(Vec::new()));
         let mut tokens = Tokenization::default();
+        linear::ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
         self.translate::<false>(&mut decl, &ES::new(), &mut Vec::new(), &[], &mut tokens, Some(Polarity::Goal));
         reset_weights();
         compile(Type(decl.downgrade(), ES::new()));
@@ -320,9 +356,9 @@ impl IRExpr {
     pub fn from_lambda<const RULES: bool>(term: Term, bindings: W<Bindings>, html: bool) -> IRExpr {
         let mut owned_linked = Vec::new();
         let params = bindings.borrow().params.iter().map(|b|
-            IRDecl { name: b.borrow().name.clone(), typ: None, equations: Vec::new() }).collect();
+            IRDecl { name: b.borrow().name.clone(), typ: None, equations: Vec::new(), usage: IRUsage::default() }).collect();
         let lets = bindings.borrow().lets.iter().map(|b|
-            IRDecl { name: b.borrow().name.clone(), typ: None, equations: Vec::new() }).collect();
+            IRDecl { name: b.borrow().name.clone(), typ: None, equations: Vec::new(), usage: IRUsage::default() }).collect();
         let goal_rules = term.base.borrow().typ.as_ref().map(|typ| get_rules(&typ.codomain())).unwrap_or_default();
         // TODO special WHNF that does not get stuck and does not unfold definitions
         IRExpr { params, lets, spine: IRSpine::from_body::<RULES>(term.whnf::<RULES, ()>(&mut owned_linked, &mut (), false), html), goal_rules }

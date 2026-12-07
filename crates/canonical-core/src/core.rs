@@ -387,7 +387,11 @@ pub struct Decl {
     pub typ: Option<S<Meta>>,
     pub position: Vec<Position>,
     pub _owned_bindings: Vec<S<Bindings>>,
-    pub index: usize
+    pub index: usize,
+    /// How often the variable may be used, and whether an argument for it counts as a use (see `linear`).
+    pub quantity: u8,
+    /// The params declared beside this variable that each use of it also uses.
+    pub uses: Vec<usize>
 }
 
 impl Decl {
@@ -400,7 +404,9 @@ impl Decl {
             typ: None,
             position,
             _owned_bindings: Vec::new(),
-            index: usize::MAX
+            index: usize::MAX,
+            quantity: crate::linear::MANY,
+            uses: Vec::new()
         }
     }
 }

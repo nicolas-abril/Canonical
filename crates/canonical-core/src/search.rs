@@ -30,6 +30,8 @@ impl DFSResult {
 
 /// Construct and test the `Assignment` from refining `meta` with `head`.
 pub fn test(head: DeBruijnIndex, curr: W<Linked>, mut meta: W<Meta>) -> Option<Option<(Assignment, Vec<Box<dyn Constraint>>, AssignmentInfo)>> {
+    // A use the quantities of the problem do not allow.
+    if !crate::linear::admits(head, &curr, &meta) { return Some(None); }
     let context = curr.borrow().node.entry.context.as_ref().unwrap();
     let tb = context.0.borrow().typ.as_ref().unwrap().borrow().bindings.borrow()[head.1].borrow().typ.as_ref().unwrap();
     let args: Vec<S<Meta>> = tb.borrow().args_metas(Some(meta.clone()));

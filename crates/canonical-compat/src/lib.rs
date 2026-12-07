@@ -30,7 +30,7 @@ macro_rules! t {
 macro_rules! l {
     ($params : expr, $s : expr $(, $arg : expr)*) => {
         IRExpr {
-            params: $params.iter().map(|name| IRDecl { name: name.to_string(), typ: None, equations: vec![] }).collect(),
+            params: $params.iter().map(|name| IRDecl { name: name.to_string(), typ: None, equations: vec![], usage: Default::default() }).collect(),
             lets: vec![],
             spine: IRSpine {
                 head: $s.to_string(),
@@ -58,7 +58,7 @@ macro_rules! T {
 macro_rules! P {
     ($params : expr, $s : expr $(, $arg : expr)*) => {
         Some(IRExpr {
-            params: $params.into_iter().map(|(name, typ)| IRDecl { name: name.to_string(), typ, equations: vec![] }).collect(),
+            params: $params.into_iter().map(|(name, typ)| IRDecl { name: name.to_string(), typ, equations: vec![], usage: Default::default() }).collect(),
             lets: vec![],
             spine: IRSpine {
                 head: $s.to_string(),

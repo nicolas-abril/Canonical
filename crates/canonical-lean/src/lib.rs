@@ -231,7 +231,8 @@ fn to_ir_decl(l: *const LeanDecl) -> IRDecl {
         IRDecl {
             name: to_string((*l).name),
             typ: to_option((*l).typ).map(|t| to_ir_expr(t as *const LeanExpr)),
-            equations: to_vec((*l).rules).iter().map(|x| to_ir_rule(*x as *const LeanRule)).collect()
+            equations: to_vec((*l).rules).iter().map(|x| to_ir_rule(*x as *const LeanRule)).collect(),
+            usage: IRUsage::default()
         }
     }
 }
